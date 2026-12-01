@@ -169,8 +169,8 @@ const MEDAL = ['🥇', '🥈', '🥉'];
 export async function openPoints() {
   const [me, all] = await Promise.all([loadMine(), loadAllPts()]);
   paintPtsBars();
-  // (V29.7) empatados = mismo puesto (1, 2, 2, 2, 5…); se ven todos los que están dentro de los 5 primeros puestos y, al desplegar, hasta el 10.º
-  const place = d => 1 + all.filter(x => (x.total || 0) > (d.total || 0)).length;
+  // (V29.7) empatados = mismo puesto, sin saltar números (1, 1, 1, 2, 2, 3…); se ven todos los que están dentro de los 5 primeros puestos y, al desplegar, hasta el 10.º
+  const place = d => 1 + new Set(all.map(x => x.total || 0).filter(t => t > (d.total || 0))).size;
   const meD = all.find(d => d.uid === S.user?.uid);
   const pos = meD ? place(meD) : 0;
   const row = d => { const k = place(d); return el('div', { class: 'pt-row' + (k <= 3 ? ' p' + k : '') + (d.uid === S.user?.uid ? ' me' : '') },
@@ -254,7 +254,7 @@ export async function pointsAdmin(root) {
     { cls: 'small', outside: true, buttons: [{ label: 'OK', value: true }] });
     if (changed) pointsAdmin(root);
   };
-  const placeA = d => 1 + all.filter(x => (x.total || 0) > (d.total || 0)).length; // (V29.7) empatados, mismo puesto
+  const placeA = d => 1 + new Set(all.map(x => x.total || 0).filter(t => t > (d.total || 0))).size; // (V29.7) empatados, mismo puesto
   const ranking = all.length ? el('div', { class: 'pt-list' }, ...all.map(d => { const k = placeA(d); return el('div', { class: 'pt-row' + (k <= 3 ? ' p' + k : '') },
     el('span', { class: 'pt-medal' }, MEDAL[k - 1] || String(k)), el('img', { src: FIG[d.fig] || FIG.galleta, alt: '' }),
     el('b', { class: 'pt-name' }, d.name || '—'), el('span', { class: 'pt-num' }, String(d.total || 0)),
