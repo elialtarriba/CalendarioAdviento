@@ -194,7 +194,7 @@ function showPanel() {
 
 // jugadores: se ve su PIN (por si lo olvidan); los demás, su correo
 const isPlayer = u => u.player || /@jugadores\.example\.com$/i.test(u.email || '');
-const who2 = u => isPlayer(u) ? '🔑 PIN ' + (u.pin || '—') : (u.email || '');
+const who2 = u => isPlayer(u) ? '🔑 PIN ' + (u.pin || '—') : (u.email || (u.who ? '🔑 PIN — (ficha incompleta: se arregla sola cuando vuelva a entrar)' : ''));
 // PIN cambiado por el jugador y que la administradora todavía no ha visto (se recuerda en este aparato)
 const pinSeenKey = u => 'adv_pin_seen_' + u.uid;
 const pinNew = u => { try { return isPlayer(u) && u.pinChangedAt && +(localStorage.getItem(pinSeenKey(u)) || 0) < u.pinChangedAt; } catch { return false; } };
@@ -371,7 +371,7 @@ const VIEWS = {
     const ansOf = {}; (fresh ? cache.all : []).forEach(x => { ansOf[x.u.uid] = x.a; });
     setTimeout(() => users.forEach(u => { if (u.pinChangedAt) try { localStorage.setItem(pinSeenKey(u), String(u.pinChangedAt)); } catch {} }), 1500);
     const setOf = {};
-    users.sort((x, y) => String(x.name || x.email || '').localeCompare(String(y.name || y.email || ''), 'es'));
+    users.sort((x, y) => String(x.name || x.who || x.email || '').localeCompare(String(y.name || y.who || y.email || ''), 'es'));
     const cards = users.map(u => {
       const img = el('img', { class: 'u-fig', src: FIG_IMG.galleta, alt: '' });
       const score = el('span', { class: 'u-score' }, ansOf[u.uid] ? '⭐ ' + Object.values(ansOf[u.uid]).filter(r => r.status === 'correct').length + ' aciertos' : '⭐ …');
@@ -383,7 +383,7 @@ const VIEWS = {
       const delBtn = el('button', { class: 'btn small-btn u-btn u-del', onclick: () => deleteUser(u, root) }, '🗑️ Eliminar');
       const card = el('div', { class: 'u-card', onclick: e => { if (!e.target.closest('button')) open(); } },
         img,
-        el('div', { class: 'u-info' }, el('b', {}, u.name || '—'), el('small', {}, who2(u)), pinNote(u), score),
+        el('div', { class: 'u-info' }, el('b', {}, u.name || u.who || '—'), el('small', {}, who2(u)), pinNote(u), score),
         el('div', { class: 'u-btns' }, el('button', { class: 'btn small-btn u-btn', onclick: open }, '⚙️ Configurar'), u.uid === S.user.uid ? null : delBtn));
       // relleno en segundo plano
       store.getSettings(u.uid).then(st => { setOf[u.uid] = st || {}; img.src = FIG_IMG[st?.figure || 'galleta']; }).catch(() => {});
@@ -655,7 +655,7 @@ async function personAnswers(root, u, a) {
   const vals = Object.values(a);
   const head = el('div', { class: 'card rs-head' },
     el('img', { src: FIG_IMG[fig], alt: '' }),
-    el('div', {}, el('h3', {}, u.name || u.email || '—'), el('small', {}, who2(u)),
+    el('div', {}, el('h3', {}, u.name || u.who || u.email || '—'), el('small', {}, who2(u)),
       el('p', {}, `📦 Casillas hechas: ${vals.length}/25 · ⭐ Correctas: ${vals.filter(r => r.status === 'correct').length}` +
         (vals.some(r => r.status === 'pending') ? ` · ⏳ Por corregir: ${vals.filter(r => r.status === 'pending').length}` : '') +
         (act ? ` · 📝 ${act[0].toUpperCase() + act.slice(1)}: ${Object.keys(actDone).length} hechas` : '')),

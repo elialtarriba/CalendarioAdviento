@@ -428,6 +428,16 @@ async function boot() {
       ? { email: u.email, name: lastEnter?.name || u.email.split('@')[0], who: lastEnter?.name || '', pin: lastEnter?.pin || '', player: true, lang: getLang(), paper: 'nordico', portada: DEFAULT_PORTADA, createdAt: Date.now() }
       : { email: u.email, name: S.ownerAcct ? 'Elisabeth' : u.email.split('@')[0], lang: getLang(), paper: 'nordico', portada: DEFAULT_PORTADA });
     if (!profile) await store.saveProfile(u.uid, S.profile).catch(() => {});
+    // (V29.5) ficha a medias (p. ej. se borró y el móvil seguía dentro: solo quedaba la paraula secreta): se completa con su nombre
+    if (profile && asPlayer && !(profile.name && profile.player)) {
+      let w = ''; try { w = localStorage.getItem('adv_who') || ''; } catch {}
+      const nm = (profile.name || profile.who || lastEnter?.name || w || '').trim();
+      const fix = { email: u.email, player: true, ...(nm ? { name: nm, who: profile.who || nm } : {}), ...(lastEnter?.pin && !profile.pin ? { pin: lastEnter.pin } : {}), ...(profile.createdAt ? {} : { createdAt: Date.now() }) };
+      Object.assign(S.profile, fix);
+      store.saveProfile(u.uid, fix).catch(() => {});
+      // el seu nom queda reservat (si ningú més el té), perquè ningú altre el pugui agafar
+      if (nm) store.getName(nameKey(nm)).then(x => { if (!x) store.claimName(nameKey(nm), u.uid, nm).catch(() => {}); }).catch(() => {});
+    }
     if (!profile && asPlayer && lastEnter?.name) store.claimName(nameKey(lastEnter.name), u.uid, lastEnter.name).catch(() => {});
     S.settings = settings || { figure: 'galleta', showProgress: true };
     S.answers = answers || {};

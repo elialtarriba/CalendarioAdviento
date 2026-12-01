@@ -41,6 +41,8 @@ export const PGAMES = [
   ['d23', 23, () => L('Crucigrama', 'Mots encreuats', 'Crossword')],
 ].map(([id, day, name]) => ({ id, day, name }));
 export const pgName = id => PGAMES.find(g => g.id === id)?.name() || id;
+// (V29.6) lo que pone en el historial: el juego, o el ajuste a mano de la administradora (con su motivo)
+const hName = h => h.g === 'adm' ? '✋ ' + L('Mamá Noel', 'Mare Noel', 'Mrs Claus') + (h.why ? ': ' + h.why : '') : pgName(h.g);
 export const pgOn = id => !!PGAMES.find(g => g.id === id) && !(S.config?.ptsOff || {})[id];
 
 const decStartMs = () => Date.UTC(S.config?.year || new Date().getFullYear(), 11, 1, -1);
@@ -163,18 +165,25 @@ export function paintPtsBars() { bars.forEach(b => { if (!b.isConnected) bars.de
 
 // ---- el marcador: mi tarjeta, el top 5 y mi historial
 const when = t => new Date(t).toLocaleString(getLang() === 'en' ? 'en-GB' : getLang() === 'ca' ? 'ca-ES' : 'es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const MEDAL = ['🥇', '🥈', '🥉', '4', '5'];
+const MEDAL = ['🥇', '🥈', '🥉'];
 export async function openPoints() {
   const [me, all] = await Promise.all([loadMine(), loadAllPts()]);
   paintPtsBars();
   const pos = all.findIndex(d => d.uid === S.user?.uid) + 1;
-  const top = all.slice(0, 5);
+  const top = all.slice(0, 10); // (V29.7) los 10 primeros: se ven 5 y se despliegan los otros 5
   const row = (d, i) => el('div', { class: 'pt-row' + (i < 3 ? ' p' + (i + 1) : '') + (d.uid === S.user?.uid ? ' me' : '') },
     el('span', { class: 'pt-medal' }, MEDAL[i] || String(i + 1)), el('img', { src: FIG[d.fig] || FIG.galleta, alt: '' }),
     el('b', { class: 'pt-name' }, d.name || '—'), el('span', { class: 'pt-num' }, String(d.total || 0)));
-  const podium = top.length ? el('div', { class: 'pt-list' }, ...top.map(row))
+  const more = top.slice(5);
+  const moreBox = el('div', { class: 'pt-list pt-more', style: 'display:none' }, ...more.map((d, i) => row(d, i + 5)));
+  const moreBtn = more.length ? el('button', { type: 'button', class: 'btn btn-ghost pt-more-btn no-delay', onclick: () => {
+    const open = moreBox.style.display === 'none'; moreBox.style.display = open ? '' : 'none';
+    moreBtn.textContent = open ? '▲ ' + L('Ver solo los 5 primeros', 'Veure només els 5 primers', 'Show only the top 5') : '▼ ' + L(`Ver hasta el ${top.length}.º`, `Veure fins al ${top.length}è`, `Show up to #${top.length}`);
+  } }, '▼ ' + L(`Ver hasta el ${top.length}.º`, `Veure fins al ${top.length}è`, `Show up to #${top.length}`)) : null;
+  const cheer = all.length > 10 ? el('p', { class: 'pt-cheer' }, '💪 ' + L('¡Los que faltan se tienen que esforzar más! 😉', 'Els que falten s’han d’esforçar més! 😉', 'Everyone else needs to try harder! 😉')) : null;
+  const podium = top.length ? el('div', { class: 'pt-list' }, ...top.slice(0, 5).map(row))
     : el('p', { class: 'pt-empty' }, L('Todavía nadie tiene puntos. ¡Sé el primero!', 'Encara ningú no té punts. Sigues el primer!', 'Nobody has points yet. Be the first!'));
-  const mine = pos > 5 ? el('div', { class: 'pt-list pt-mine' }, el('small', {}, '…'), row(all[pos - 1], pos - 1)) : null;
+  const mine = pos > 10 ? el('div', { class: 'pt-list pt-mine' }, el('small', {}, '…'), row(all[pos - 1], pos - 1)) : null;
   const hist = (me?.hist || []);
   const box = el('div', { class: 'pt-box' },
     el('div', { class: 'pt-head' }, el('div', { class: 'pt-head-star' }, '⭐'),
@@ -185,9 +194,9 @@ export async function openPoints() {
     el('div', { class: 'pt-me' }, el('img', { src: FIG[figure()] || FIG.galleta, alt: '' }),
       el('div', {}, el('b', { class: 'pt-name' }, myName()), el('small', {}, pos ? L(`Vas ${pos}.º`, `Vas ${pos}è`, `You are #${pos}`) : L('Aún sin puntos', 'Encara sense punts', 'No points yet'))),
       el('div', { class: 'pt-me-num' }, el('b', {}, String(me?.total || 0)), el('small', {}, L('puntos', 'punts', 'points')))),
-    el('h3', {}, '🏆 ' + L('Los 5 primeros', 'Els 5 primers', 'Top 5')), podium, mine,
+    el('h3', {}, '🏆 ' + (top.length > 5 ? L('Los 10 primeros', 'Els 10 primers', 'Top 10') : L('Los 5 primeros', 'Els 5 primers', 'Top 5'))), podium, moreBox, moreBtn, mine, cheer,
     el('h3', {}, '📜 ' + L('Mi historial', 'El meu historial', 'My history')),
-    hist.length ? el('div', { class: 'pt-hist' }, ...hist.map(h => el('div', { class: 'pt-hrow' }, el('b', { class: h.p < 0 ? 'neg' : '' }, (h.p > 0 ? '+' : '') + h.p), el('span', {}, pgName(h.g)), el('small', {}, when(h.at)))))
+    hist.length ? el('div', { class: 'pt-hist' }, ...hist.map(h => el('div', { class: 'pt-hrow' }, el('b', { class: h.p < 0 ? 'neg' : '' }, (h.p > 0 ? '+' : '') + h.p), el('span', {}, hName(h)), el('small', {}, when(h.at)))))
       : el('p', { class: 'pt-empty' }, L('Aquí verás cada punto que ganes.', 'Aquí veuràs cada punt que guanyis.', 'Every point you win will show here.')),
     figure() === 'gnomo' ? el('p', { class: 'pt-note' }, '🍄 ' + L('Este no es el marcador de los gnomos: ese es el de la seta, abajo a la izquierda.', 'Aquest no és el marcador dels gnoms: aquest és el del bolet, a baix a l’esquerra.', 'This is not the gnome scoreboard: that one is the mushroom, bottom left.')) : null);
   if (pos === 1 && (me?.total || 0) > 0) setTimeout(() => { try { confetti(120); } catch {} }, 400);
@@ -205,13 +214,47 @@ export async function pointsAdmin(root) {
     const o = {}; checks.forEach(({ g, c }) => { if (!c.checked) o[g.id] = true; });
     try { await store.saveConfig({ ptsOff: o }); S.config.ptsOff = o; toast('💾 Guardado'); } catch (e) { toast('⚠️ ' + (e.code || e.message), 6000); }
   } }, '💾 Guardar juegos');
-  const hist = d => popup(el('div', { class: 'pt-box' }, el('h2', {}, el('span', { class: 'pt-name' }, d.name || '—'), ' · ', String(d.total || 0)),
-    el('div', { class: 'pt-hist' }, ...(d.hist || []).map(h => el('div', { class: 'pt-hrow' }, el('b', { class: h.p < 0 ? 'neg' : '' }, (h.p > 0 ? '+' : '') + h.p), el('span', {}, pgName(h.g)), el('small', {}, when(h.at)))))),
-  { cls: 'small', outside: true, buttons: [{ label: 'OK', value: true }] });
+  // (V29.6) ficha de cada persona: d'on surten els punts (historial) i botons per sumar o treure punts d'un en un
+  const hist = async d => {
+    let cur = { ...d, hist: [...(d.hist || [])] }, changed = false;
+    const num = el('b', { class: 'pt-adj-num' }, String(cur.total || 0));
+    const why = el('input', { type: 'text', class: 'pt-adj-why', maxlength: 60, placeholder: 'Motivo (opcional): p. ej. «Ha hecho bien la actividad»' });
+    const list = el('div', { class: 'pt-hist' });
+    const paintList = () => list.replaceChildren(...(cur.hist.length ? cur.hist.map(h => el('div', { class: 'pt-hrow' }, el('b', { class: h.p < 0 ? 'neg' : '' }, (h.p > 0 ? '+' : '') + h.p), el('span', {}, hName(h)), el('small', {}, when(h.at))))
+      : [el('p', { class: 'pt-empty' }, 'Todavía sin puntos.')]));
+    // por juego: cuántas veces lo ha acabado y cuántos puntos le ha dado
+    const sumBox = el('div', { class: 'pt-adj-sum' });
+    const paintSum = () => {
+      const by = {}; cur.hist.forEach(h => { const k = h.g === 'adm' ? 'adm' : h.g; (by[k] = by[k] || { p: 0, n: 0 }); by[k].p += h.p; by[k].n++; });
+      const rows = Object.entries(by).sort((a, b) => b[1].p - a[1].p);
+      sumBox.replaceChildren(...(rows.length ? rows.map(([k, v]) => el('div', { class: 'pt-adj-srow' }, el('span', {}, k === 'adm' ? '✋ Ajustes de Mamá Noel' : pgName(k)), el('small', {}, `${v.n} ${v.n === 1 ? 'vez' : 'veces'}`), el('b', {}, (v.p > 0 ? '+' : '') + v.p))) : []));
+    };
+    const adjust = async p => {
+      if (p < 0 && !(cur.total > 0)) { toast('Ya está a 0 puntos.'); return; }
+      const now = Date.now();
+      const h = { g: 'adm', p, at: now, ...(why.value.trim() ? { why: why.value.trim().slice(0, 60) } : {}) };
+      const next = { uid: cur.uid || d.uid || d.id, name: cur.name || '—', fig: cur.fig || 'galleta', total: Math.max(0, (cur.total || 0) + p),
+        games: cur.games || {}, hist: [h, ...cur.hist].slice(0, HIST), at: now };
+      try { await store.gPut('pts', next.uid, next); cur = next; changed = true; num.textContent = String(next.total); paintList(); paintSum(); toast((p > 0 ? '+1' : '−1') + ' · ' + (cur.name || '')); }
+      catch (e) { toast('⚠️ ' + (e.code || e.message), 6000); }
+    };
+    paintList(); paintSum();
+    await popup(el('div', { class: 'pt-box pt-adj' },
+      el('h2', {}, el('span', { class: 'pt-name' }, d.name || '—')),
+      el('div', { class: 'pt-adj-row' },
+        el('button', { type: 'button', class: 'btn pt-adj-btn minus no-delay', onclick: () => adjust(-1) }, '−1'),
+        el('div', { class: 'pt-adj-tot' }, num, el('small', {}, 'puntos')),
+        el('button', { type: 'button', class: 'btn pt-adj-btn plus no-delay', onclick: () => adjust(1) }, '+1')),
+      why,
+      el('h3', {}, '🎮 De dónde salen sus puntos'), sumBox,
+      el('h3', {}, '📜 Todo su historial'), list),
+    { cls: 'small', outside: true, buttons: [{ label: 'OK', value: true }] });
+    if (changed) pointsAdmin(root);
+  };
   const ranking = all.length ? el('div', { class: 'pt-list' }, ...all.map((d, i) => el('div', { class: 'pt-row' + (i < 3 ? ' p' + (i + 1) : '') },
     el('span', { class: 'pt-medal' }, MEDAL[i] || String(i + 1)), el('img', { src: FIG[d.fig] || FIG.galleta, alt: '' }),
     el('b', { class: 'pt-name' }, d.name || '—'), el('span', { class: 'pt-num' }, String(d.total || 0)),
-    el('button', { class: 'btn btn-ghost small-btn no-delay', onclick: () => hist(d) }, '📜'),
+    el('button', { class: 'btn btn-ghost small-btn no-delay', title: 'Ver de dónde salen sus puntos y sumar o quitar', onclick: () => hist(d) }, '📜 ±'),
     el('button', { class: 'ed-del no-delay', title: 'Poner a 0', onclick: async () => {
       if (!await popup(`<h2>🗑️</h2><p>¿Poner a 0 los puntos de ${String(d.name || '').replace(/[<&>]/g, '')}? Se borra también su historial.</p>`, { cls: 'small', buttons: [{ label: 'No', value: false, cls: 'btn-ghost' }, { label: 'Sí', value: true }] })) return;
       try { await store.gDel('pts', d.uid || d.id); pointsAdmin(root); } catch (e) { toast('⚠️ ' + (e.code || e.message), 6000); }

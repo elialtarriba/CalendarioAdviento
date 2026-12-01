@@ -3807,3 +3807,20 @@ body:has(.pch-wrap) .pch-fab { display: none; }
 .ow-ask .ow-copy { margin: 4px auto 8px; }
 .ow-dontknow.pulse { animation: owPulse 1.2s ease-in-out infinite; }
 @keyframes owPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); box-shadow: 0 0 0 6px #e2b64f55; } }
+
+/* (V29.6) administradora: sumar o quitar puntos de uno en uno + de dónde salen */
+.pt-adj-row { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 10px 0 8px; }
+.pt-adj-btn { min-width: 74px; min-height: 58px; font-size: 26px !important; font-weight: 800; }
+.pt-adj-btn.minus { background: linear-gradient(#fff, #f3e7d3) !important; color: #a3122c !important; }
+.pt-adj-btn.plus { background: linear-gradient(#2f9e5b, #1f6b45) !important; color: #fff !important; }
+.pt-adj-tot { display: flex; flex-direction: column; align-items: center; min-width: 80px; }
+.pt-adj-num { font-size: 44px; line-height: 1; color: #7a1020; }
+.pt-adj-tot small { font-weight: 700; color: #7a5a3a; }
+.pt-adj-why { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid #e2b64f; border-radius: 12px; font: inherit; font-size: 15px; margin-bottom: 6px; }
+.pt-adj-sum { display: flex; flex-direction: column; gap: 6px; }
+.pt-adj-srow { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; background: #fff; border: 1.5px solid #eadcc0; border-radius: 12px; padding: 8px 12px; }
+.pt-adj-srow small { color: #7a5a3a; } .pt-adj-srow b { color: #1f6b45; min-width: 34px; text-align: right; }
+/* (V29.7) marcador: desplegar fins al 10è i ànims */
+.pt-more { margin-top: 8px; }
+.pt-more-btn { display: block; margin: 10px auto 4px; font-size: 15px !important; }
+.pt-cheer { text-align: center; margin: 10px 0 2px; font-weight: 800; color: #a3122c; font-size: 16px; }

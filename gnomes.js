@@ -343,6 +343,7 @@ export async function openBoard() {
   catch (e) { body.replaceChildren(el('p', { class: 'gn-err' }, '⚠️ ' + (e.code || e.message))); }
 }
 
+const isBoss = () => !!(S.ownerAcct || S.isAdmin);
 function drawBoard(body, st) {
   if (st.denied) return body.replaceChildren(el('p', { class: 'gn-err' }, '🔒 ' + L('Falta publicar las reglas nuevas de Firebase (V24).', 'Falten publicar les regles noves de Firebase (V24).', 'The new Firebase rules (V24) are not published yet.')));
   if (!st.players.length) return body.replaceChildren(el('p', { class: 'gn-err' }, L('Todavía no hay gnomos en el juego.', 'Encara no hi ha gnoms al joc.', 'No gnomes in the game yet.')));
@@ -358,7 +359,8 @@ function drawBoard(body, st) {
   parts.push(grandTree(st));
   // tarjetas
   const lead = st.rank[0] && (st.rank.length === 1 || st.rank[0].score > st.rank[1].score) ? st.rank[0].uid : null;
-  parts.push(el('button', { class: 'gn-allhist-btn no-delay', onclick: () => allHistoryPopup(st) }, '📜 ' + L('Historial de todos los puntos', 'Historial de tots els punts', 'History of all points')));
+  // (V29.7) el historial de todos solo lo ve la administradora (los gnomos ven solo el suyo)
+  if (isBoss()) parts.push(el('button', { class: 'gn-allhist-btn no-delay', onclick: () => allHistoryPopup(st) }, '📜 ' + L('Historial de todos los puntos', 'Historial de tots els punts', 'History of all points')));
   parts.push(el('div', { class: 'gn-cards' }, ...st.rank.map((r, i) => card(st, r, i, r.uid === lead, r.uid === u))));
   parts.push(el('button', { class: 'gn-rules-btn no-delay', onclick: rulesPopup }, '📜 ' + L('¿Cómo se ganan los puntos?', 'Com es guanyen els punts?', 'How do you score points?')));
   body.replaceChildren(...parts);
@@ -395,7 +397,7 @@ function card(st, r, i, lead, mine) {
     path,
     el('p', { class: 'gn-next' }, nextM != null ? `🎁 ${L('A', 'A', '')} ${nextM - sc} ${L('puntos de su próximo regalo', 'punts del proper regal', 'points to the next gift')}` : '🌟 ' + L('¡Todos los regalos conseguidos!', 'Tots els regals aconseguits!', 'All gifts unlocked!')),
     prizes,
-    el('button', { class: 'gn-hist-btn no-delay', onclick: () => historyPopup(st, r) }, '📜 ' + L('Ver sus puntos', 'Veure els seus punts', 'See points')));
+    (mine || isBoss()) ? el('button', { class: 'gn-hist-btn no-delay', onclick: () => historyPopup(st, r) }, '📜 ' + (mine ? L('Ver mis puntos', 'Veure els meus punts', 'See my points') : L('Ver sus puntos', 'Veure els seus punts', 'See points'))) : null);
 }
 
 function grandTree(st) {
@@ -438,7 +440,12 @@ const KTXT = () => ({ first: '🥇 ' + L('El más rápido', 'El més ràpid', 'F
 function historyPopup(st, r) {
   const h = (st.hist[r.uid] || []).slice().reverse();
   const T = KTXT();
+  // (V29.6) d'on surten els punts: total per tipus (preguntes, jocs, caselles, Mare Noel…)
+  const by = {}; h.forEach(e => { const k = e.k || '?'; (by[k] = by[k] || { p: 0, n: 0 }); by[k].p += e.pts; by[k].n++; });
+  const sum = Object.keys(by).length ? el('div', { class: 'pt-adj-sum gn-hsum' }, ...Object.entries(by).sort((a, b) => b[1].p - a[1].p).map(([k, v]) =>
+    el('div', { class: 'pt-adj-srow' }, el('span', {}, T[k] || k), el('small', {}, `${v.n}×`), el('b', { class: v.p < 0 ? 'neg' : '' }, (v.p > 0 ? '+' : '') + v.p)))) : null;
   popup(el('div', { class: 'gn-histbox' }, el('h2', {}, el('span', { class: 'gn-name' }, r.name), ' · ', st.score[r.uid] + ' pt'),
+    sum,
     h.length ? el('div', { class: 'gn-hist' }, ...h.map(e => el('div', { class: 'gn-hrow ' + (e.pts > 0 ? 'plus' : 'minus') },
       el('b', {}, (e.pts > 0 ? '+' : '') + e.pts),
       el('span', {}, T[e.k] + (e.k === 'steal' ? ' ' + nameOf(st, e.by) : '') + (e.why ? ': ' + e.why : '')),
@@ -545,7 +552,7 @@ export async function gnomesAdmin(root) {
     el('div', { class: 'gn-adm-players' }, '🍄 Gnomos en el juego: ', players.length ? players.map(p => el('b', { class: 'gn-name' }, p.name)) : el('i', {}, 'ninguno (cambia la figura de alguien a «Gnomo» en Usuarios)')),
     el('div', { class: 'adm-menu gn-adm-menu' },
       BTN('❓', 'Preguntas', 'Prepara las preguntas y cuándo salen (ya, a una hora o al azar)', () => questionsView(root)),
-      BTN('➕', 'Sumar o restar puntos', 'Por las actividades, con el motivo', () => pointsView(root)),
+      BTN('➕', 'Sumar o restar puntos', 'Con el motivo · y ver de dónde salen los puntos de cada uno', () => pointsView(root)),
       BTN('🎁', 'Premios y metas', 'Las metas (10, 20, 30…) y los regalos de cada uno, con foto', () => prizesView(root)),
       BTN('🏆', 'Ver el marcador', 'Tal y como lo ven ellos', () => openBoard()),
       BTN('🎮', 'Puntos en los juegos', 'Elige en qué juegos ganan puntos de gnomo (Dulce Navidad del día 8…)', () => gamesView(root)),
@@ -750,7 +757,9 @@ async function pointsView(root) {
   put(root, back(root),
     el('div', { class: 'gn-plist' }, ...st.rank.map(r => el('div', { class: 'gn-prow' },
       el('b', { class: 'gn-name' }, r.name), el('span', { class: 'gn-mini-ball' }, String(r.score)),
+      el('button', { class: 'btn btn-ghost small-btn no-delay', title: 'De dónde salen sus puntos', onclick: () => historyPopup(st, r) }, '📜'),
       el('button', { class: 'btn btn-ghost small-btn no-delay', onclick: () => give(r) }, '➖ / ➕')))),
+    el('button', { class: 'btn btn-ghost no-delay', onclick: () => allHistoryPopup(st) }, '📜 Historial de todos los gnomos'),
     el('h3', {}, '📜 Puntos puestos a mano'),
     adj.length ? el('div', { class: 'gn-hist' }, ...adj.map(a => el('div', { class: 'gn-hrow ' + (a.pts > 0 ? 'plus' : 'minus') },
       el('b', {}, (a.pts > 0 ? '+' : '') + a.pts), el('span', {}, nameOf(st, a.uid) + (a.why ? ': ' + a.why : '') + (a.at < st.since ? ' (antes de empezar: no cuenta)' : '')), el('small', {}, when(a.at)),
