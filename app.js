@@ -415,7 +415,7 @@ async function boot() {
     S.user = u;
     S.ownerAcct = !!u && await isOwnerEmail(u.email); // (V23.5) se compara la huella, no el correo
     if (!u) { S.isAdmin = false; return wantAdmin ? renderLogin() : goStart(); } // sin cuenta: se vuelve a la nieve
-    app.innerHTML = '<div class="loading">❄</div>';
+    showPreparing(); // (V29.8) «Preparando tu calendario…» (antes solo salía el copo y parecía colgado)
     if (!(await familyGate(u))) return;
     if (S.ownerAcct) setTimeout(() => ownerWatch().catch(e => console.warn(e)), 2500);
     const [profile, settings, answers, config, card] = await Promise.all([
@@ -463,6 +463,24 @@ async function boot() {
     import('./parchis.js').then(m => m.startParchisInvites()).catch(e => console.warn(e)); // (V26) invitaciones al parchís en línea
     startSettingsWatch(u.uid); // si la administradora cambia algo (casillas abiertas, figura…), se aplica sin volver a entrar
   });
+}
+
+// (V29.8) mientras se carga el calendario al entrar: un mensaje para saber que hay que esperar.
+// Si tarda más de 15 segundos, aviso de conexión lenta con un botón para volver a probar.
+let prepT = 0;
+function showPreparing() {
+  const L = (es, ca, en) => ({ es, ca, en })[getLang()] ?? es;
+  const box = el('div', { class: 'prep-box', style: 'min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;text-align:center;font-family:Montserrat,sans-serif;color:#7a1020' },
+    el('div', { style: 'font-size:64px;line-height:1;animation:spin 2s linear infinite' }, '❄'),
+    el('b', { style: 'font-size:22px' }, L('Preparando tu calendario…', 'Preparant el teu calendari…', 'Getting your calendar ready…')),
+    el('small', { style: 'font-size:15px;color:#7a5a3a' }, L('Solo tarda unos segundos 🎄', 'Només triga uns segons 🎄', 'It only takes a few seconds 🎄')));
+  app.replaceChildren(box);
+  clearTimeout(prepT);
+  prepT = setTimeout(() => {
+    if (!box.isConnected) return;
+    box.append(el('p', { style: 'margin:10px 0 0;font-size:15px;color:#4a382a;max-width:320px' }, '📶 ' + L('La conexión va lenta. Espera un poco más o vuelve a probar.', 'La connexió va lenta. Espera una mica més o torna-ho a provar.', 'The connection is slow. Wait a little longer or try again.')),
+      el('button', { type: 'button', class: 'btn no-delay', onclick: () => location.reload() }, '🔄 ' + L('Volver a probar', 'Tornar-ho a provar', 'Try again')));
+  }, 15000);
 }
 
 // la administradora ha reiniciado casillas: los juegos vuelven a la partida 1 y lo que dependía de ellas se borra
@@ -946,6 +964,12 @@ export function renderHome() {
   const fig = figure();
   const n = correctCount();
 
+  // (V30) el candado brilla en amarillo si han contestado preguntas sorpresa que aún no has mirado
+  const lockBtn = () => {
+    const b = el('button', { class: 'icon-btn', title: t('admin'), onclick: async () => (await import('./admin.js')).openAdmin() }, '🔒');
+    import('./qpop.js').then(m => m.newAnswersCount().then(n => { if (!n) return; m.qpCss(); b.classList.add('qp-yellow'); b.title = `📬 ${n} ${n > 1 ? 'respuestas nuevas' : 'respuesta nueva'}`; })).catch(() => {});
+    return b;
+  };
   const header = el('header', { class: 'top' },
     el('div', { class: 'title-frame', onclick: e => { if (e.target.closest('.icon-btn')) return; const f = e.currentTarget; f.classList.add('moving'); clearTimeout(f._t); f._t = setTimeout(() => f.classList.remove('moving'), 4000); } },
       el('div', { class: 'title-inner' },
@@ -956,7 +980,7 @@ export function renderHome() {
           sndBtn(),
           el('button', { class: 'icon-btn', title: t('settings'), onclick: openUserSettings }, '⚙️'),
           // (V24.1) el candado de Configuración solo lo ve la administradora
-          S.ownerAcct ? el('button', { class: 'icon-btn', title: t('admin'), onclick: async () => (await import('./admin.js')).openAdmin() }, '🔒') : null))));
+          S.ownerAcct ? lockBtn() : null))));
 
   let strip = null;
   if (S.settings.showProgress !== false) {

@@ -26,7 +26,10 @@ function titleEl(T) {
   const w = T.weight ?? 700, fw = Math.max(f[1], Math.min(f[2], w));
   const extra = Math.max(0, w - f[2]) / 100; // más grueso de lo que da la letra: se engorda con contorno
   const node = el('div', { class: 'sp-title' });
-  node.style.cssText = `left:${T.x}%;top:${T.y}%;transform:translate(-50%,-50%) rotate(${T.rot || 0}deg);font-family:'${f[0]}',cursive;font-weight:${fw};font-size:${T.size || 13}cqw;`;
+  // (V29.8) un título largo ya no se sale de la tarjeta: se hace más pequeño y, si hace falta, pasa a dos líneas
+  const len = [...(T.text || '')].length || 1, fs = Math.min(T.size || 13, Math.max(6, 230 / len));
+  const xx = Math.max(25, Math.min(75, +T.x || 50));
+  node.style.cssText = `left:${xx}%;top:${T.y}%;transform:translate(-50%,-50%) rotate(${T.rot || 0}deg);font-family:'${f[0]}',cursive;font-weight:${fw};font-size:${fs.toFixed(2)}cqw;white-space:normal;width:max-content;max-width:${(Math.min(xx, 100 - xx) * 2 - 4).toFixed(1)}cqw;text-align:center;`;
   if (extra) node.style.webkitTextStroke = `${(extra * .02).toFixed(3)}em currentColor`;
   [...(T.text || '')].forEach((ch, i) => { const s = el('span', {}, ch); s.style.color = T.colors?.[i] || T.color || '#b3122e'; node.append(s); });
   return node;
@@ -123,12 +126,12 @@ export async function surpriseAdmin(root) {
       el('span', {}, el('b', {}, u.name || '—'), el('small', {}, u.email)))) : [el('p', { class: 'muted' }, 'No hay nadie con ese nombre.')]));
   };
   q.oninput = draw; draw();
-  root.replaceChildren(el('h3', { class: 'sp-h' }, '💌 Mensajes sorpresa'),
+  root.replaceChildren(...[el('h3', { class: 'sp-h' }, '💌 Mensajes sorpresa'),
     section('⏳ Lista de espera', 'Mensajes programados para otro día. Puedes modificarlos o borrarlos antes de que se envíen.', waiting, 'wait', true),
     section('📜 Historial de enviados', 'Mensajes que ya han salido (o salen hoy). El más reciente, arriba.', sent, 'sent', false),
     drafts.length ? section('📝 Guardados sin enviar', 'Borradores: no saldrán hasta que los envíes.', drafts, 'draft', false) : null,
     el('h3', { class: 'sp-h sx-newh' }, '✉️ Escribir un mensaje nuevo'),
-    el('p', { class: 'muted' }, 'Elige a una persona para prepararle un mensaje que verá al entrar el día que tú digas.'), q, list);
+    el('p', { class: 'muted' }, 'Elige a una persona para prepararle un mensaje que verá al entrar el día que tú digas.'), q, list].filter(Boolean));
 }
 
 async function userView(root, u, users) {
@@ -262,7 +265,9 @@ function editor(root, u, users, data, back = () => userView(root, u, users)) {
     } else st.active = false;
     const t = todayKey(), next = st.dates.slice().sort().find(d => d >= t);
     try {
-      await store.saveSurprise(u.uid, data?.id || null, st);
+      // (V29.8) los colores de letras sueltas dejaban huecos (undefined) y Firebase lo rechazaba («invalid-argument»): se limpian
+      T.colors = Array.from(T.colors || [], c => c || null);
+      await store.saveSurprise(u.uid, data?.id || null, JSON.parse(JSON.stringify(st)));
       if (!send) toast('📝 Guardado sin enviar. Lo tienes en «Guardados sin enviar».', 4000);
       else if (st.dates.includes(t)) toast(`📨 ¡Enviado! ${u.name || u.email} lo verá hoy al entrar.`, 4500);
       else if (next) toast(`⏳ Programado para el ${shortDate(next)}. Está en la lista de espera.`, 4500);
@@ -276,37 +281,43 @@ function editor(root, u, users, data, back = () => userView(root, u, users)) {
     const ok = await popup(el('div', { class: 'settings-form' }, el('h2', {}, '📋 Copiar a otra persona'), el('p', {}, 'Se copia con las mismas fechas; luego lo puedes cambiar.'), who),
       { buttons: [{ label: 'Cancelar', value: false, cls: 'btn-ghost' }, { label: 'Copiar', value: true }] });
     if (!ok) return;
-    try { st.title.text = tText.value; await store.saveSurprise(who.value, null, st); toast('📋 Copiado'); } catch (e) { toast('⚠️ ' + (e.code || e.message), 5000); }
+    try { st.title.text = tText.value; st.title.colors = Array.from(st.title.colors || [], c => c || null); await store.saveSurprise(who.value, null, JSON.parse(JSON.stringify(st))); toast('📋 Copiado'); } catch (e) { toast('⚠️ ' + (e.code || e.message), 5000); }
   };
 
+  // (V29.8) más sencillo: título y mensaje juntos arriba; un color para todo el título; lo demás, en «Más opciones»
+  const quick = el('div', { class: 'sp-swatches' }, ...COLORS.map(c => { const b = el('button', { type: 'button', class: 'sp-sw no-delay', title: c, onclick: () => { sel = new Set(); paint(c); } }); b.style.background = c; return b; }));
+  tText.placeholder = 'Ej.: ¡Feliz Navidad!'; text.placeholder = 'Escribe aquí lo que le quieres decir…'; text.rows = 4;
+  const small = (lbl, fn, cls = 'btn-ghost') => el('button', { type: 'button', class: `btn ${cls} small-btn no-delay`, onclick: fn }, lbl);
   const form = el('div', { class: 'sp-form' },
+    el('fieldset', {}, el('legend', {}, '✍️ Título y mensaje'),
+      el('label', { class: 'sp-field' }, el('span', {}, 'Título (corto, sale grande arriba)'), tText),
+      el('label', { class: 'sp-field' }, el('span', {}, 'Mensaje'), text),
+      el('p', { class: 'sp-hint' }, '🎨 Color del título:'), quick,
+      el('details', { class: 'sp-more' }, el('summary', { style: 'cursor:pointer;font-weight:700;margin:10px 0 4px;color:var(--red-dark)' }, '➕ Más opciones del título (letras de colores, tipo de letra, tamaño…)'),
+        el('p', { class: 'sp-hint' }, 'Toca una o varias letras y luego un color.'),
+        letters,
+        el('div', { class: 'sp-row' }, small('Marcar todas', () => { sel = new Set([...T.text].map((_, i) => i)); drawLetters(); }), small('Desmarcar', () => { sel = new Set(); drawLetters(); })),
+        swatches,
+        el('label', { class: 'sp-field' }, el('span', {}, 'Tipo de letra'), font),
+        range('Grosor:', 'weight', 100, 1300, 50, thick),
+        range('Tamaño:', 'size', 5, 30, .5, v => Math.round(v * 10) / 10),
+        range('Giro:', 'rot', -180, 180, 1, v => v + '°'),
+        el('p', { class: 'sp-hint' }, '👆 También puedes arrastrar el título en la vista previa.'))),
     el('fieldset', { class: 'sp-when' }, el('legend', {}, '📅 Cuándo sale'),
-      el('p', { class: 'sp-hint' }, 'Elige el día y pulsa «Añadir fecha» (puedes poner varios). Si no añades ninguno, al pulsar «Enviar» se envía el día que marca el calendario (hoy).'),
-      el('div', { class: 'sp-adddate' }, date, el('button', { type: 'button', class: 'btn small-btn no-delay', onclick: addDate }, '➕ Añadir fecha')),
+      el('p', { class: 'sp-hint' }, 'Si no añades ninguna fecha, al pulsar «Enviar» sale hoy. Para otro día: elige el día y pulsa «Añadir fecha».'),
+      el('div', { class: 'sp-adddate' }, date, small('➕ Añadir fecha', addDate, '')),
       chips),
-    el('fieldset', {}, el('legend', {}, '✨ Título'), tText,
-      el('p', { class: 'sp-hint' }, 'Toca una o varias letras y luego un color. Sin letras marcadas, el color va a todo el título.'),
-      letters,
-      el('div', { class: 'sp-row' }, el('button', { type: 'button', class: 'btn btn-ghost small-btn no-delay', onclick: () => { sel = new Set([...T.text].map((_, i) => i)); drawLetters(); } }, 'Marcar todas'),
-        el('button', { type: 'button', class: 'btn btn-ghost small-btn no-delay', onclick: () => { sel = new Set(); drawLetters(); } }, 'Desmarcar')),
-      swatches,
-      el('label', { class: 'sp-field' }, el('span', {}, 'Tipo de letra'), font),
-      range('Grosor:', 'weight', 100, 1300, 50, thick),
-      range('Tamaño:', 'size', 5, 30, .5, v => Math.round(v * 10) / 10),
-      range('Giro:', 'rot', -180, 180, 1, v => v + '°'),
-      el('p', { class: 'sp-hint' }, '👆 Arrastra el título en la vista previa para colocarlo donde quieras.')),
-    el('fieldset', {}, el('legend', {}, '💬 Mensaje'), text),
-    el('fieldset', {}, el('legend', {}, '📷 Fotos (máx. 2) y 🎥 vídeo'), photosBox, fileIn, video),
-    el('div', { class: 'sp-actions' },
-      el('button', { class: 'btn btn-ghost', onclick: back }, 'Cancelar'),
-      el('button', { class: 'btn btn-ghost', onclick: () => showCard(st) }, '👀 Ver como lo verá'),
-      el('button', { class: 'btn btn-ghost', onclick: copy }, '📋 Copiar a otra persona'),
-      el('button', { class: 'btn btn-ghost', onclick: () => save(false) }, '💾 Guardar sin enviar'),
-      el('button', { class: 'btn btn-green sx-send', onclick: () => save(true) }, '📨 Enviar')));
+    el('fieldset', {}, el('legend', {}, '📷 Fotos (máx. 2) y 🎥 vídeo (opcional)'), photosBox, fileIn, video),
+    el('div', { class: 'sp-row', style: 'display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px' },
+      small('👀 Ver como lo verá', () => showCard(st)), small('📋 Copiar a otra persona', copy)),
+    el('div', { class: 'sp-actions', style: 'flex-wrap:nowrap;justify-content:space-between;gap:6px' },
+      el('button', { class: 'btn btn-ghost small-btn', onclick: back }, 'Cancelar'),
+      el('button', { class: 'btn btn-ghost small-btn', onclick: () => save(false) }, '💾 Guardar'),
+      el('button', { class: 'btn btn-green small-btn sx-send', onclick: () => save(true) }, '📨 Enviar')));
 
   root.replaceChildren(
     el('button', { class: 'btn btn-ghost small-btn', onclick: back }, '← Volver'),
     el('h3', { class: 'sp-h' }, `💌 ${u.name || u.email}`),
-    el('div', { class: 'sp-editor' }, form, el('div', { class: 'sp-preview' }, el('p', { class: 'sp-hint' }, 'Vista previa'), prevBox)));
+    el('div', { class: 'sp-editor' }, form, el('div', { class: 'sp-preview', style: 'width:100%;box-sizing:border-box' }, el('p', { class: 'sp-hint' }, 'Vista previa'), prevBox)));
   drawLetters(); drawPhotos(); drawDates(); redraw();
 }

@@ -59,7 +59,7 @@ export async function showPop(p, { preview = false } = {}) {
     send.disabled = false;
   } }, el('span', { class: 'aq-ball' }), el('span', { class: 'aq-txt' }, o))));
   const comment = el('textarea', { class: 'qp-comment', rows: 3, maxlength: 600, placeholder: L('Para comentarios, si los hay… (opcional)', 'Per a comentaris, si n’hi ha… (opcional)', 'For comments, if any… (optional)') });
-  const send = el('button', { type: 'button', class: 'btn btn-big no-delay qp-send', disabled: opts.length > 0 }, '📨 ' + L('Enviar a Mamá Noel', 'Enviar a la Mare Noel', 'Send to Mrs Claus'));
+  const send = el('button', { type: 'button', class: 'btn btn-big no-delay qp-send' }, '📨 ' + L('Enviar a Mamá Noel', 'Enviar a la Mare Noel', 'Send to Mrs Claus'));
   const box = el('div', { class: 'qp-card' },
     el('div', { class: 'cw-lights' }, ...Array.from({ length: 12 }, (_, i) => el('i', { style: `--i:${i}` }))),
     el('div', { class: 'qp-ribbon' }, '❓ ' + (p.title || L('Pregunta sorpresa', 'Pregunta sorpresa', 'Surprise question'))),
@@ -73,8 +73,10 @@ export async function showPop(p, { preview = false } = {}) {
       el('div', { class: 'popup-btns' }, el('button', { class: 'btn btn-ghost', onclick: () => { back.remove(); later.add(p.id); res(false); } }, preview ? L('Cerrar', 'Tancar', 'Close') : '⏰ ' + L('Más tarde', 'Més tard', 'Later')))));
     send.onclick = async () => {
       if (preview) { back.remove(); toast('👀 Vista previa: no se ha enviado nada'); return res(false); }
+      // (V29.8) antes el botón estaba apagado hasta elegir respuesta y parecía roto: ahora avisa
+      if (opts.length && pick == null && !comment.value.trim()) { toast('👆 ' + L('Elige primero una respuesta', 'Tria primer una resposta', 'Choose an answer first'), 3000); list.classList.add('qp-nudge'); setTimeout(() => list.classList.remove('qp-nudge'), 900); return; }
       send.disabled = true;
-      const r = { pick, ok: Number.isInteger(p.ok) && p.ok >= 0 ? pick === p.ok : null, answer: pick != null ? p.opts[pick] : '', comment: comment.value.trim().slice(0, 600), at: Date.now() };
+      const r = { pick, ok: Number.isInteger(p.ok) && p.ok >= 0 && pick != null ? pick === p.ok : null, answer: pick != null ? p.opts[pick] : '', comment: comment.value.trim().slice(0, 600), at: Date.now() };
       try {
         await store.saveProfile(S.user.uid, { popAns: { [p.id]: r } });
         S.profile.popAns = { ...(S.profile.popAns || {}), [p.id]: r };
@@ -87,19 +89,40 @@ export async function showPop(p, { preview = false } = {}) {
 }
 
 // ================================================================ ADMINISTRADORA
+// (V30) respuestas nuevas: las que han llegado después de la última vez que abriste «📬 Respuestas» de esa pregunta.
+// Se guarda en la propia pregunta (seenAt), así sirve igual en el móvil y en el ordenador.
+const seenKey = id => 'qpSeen_' + id;
+const seenAt = p => Math.max(+p.seenAt || 0, +(localStorage.getItem(seenKey(p.id)) || 0));
+const newOnes = (p, users) => users.filter(u => (p.to || []).includes(u.uid) && (u.popAns?.[p.id]?.at || 0) > seenAt(p));
+export async function newAnswersCount() {
+  const [cfg, users] = await Promise.all([store.getConfig().catch(() => S.config), store.listUsers().catch(() => [])]);
+  return (cfg?.pops || []).reduce((n, p) => n + newOnes(p, users).length, 0);
+}
+export function qpCss() {
+  if (document.getElementById('qp-new-css')) return;
+  document.head.append(el('style', { id: 'qp-new-css' }, `
+@keyframes qpBlink { 0%,100% { background:#fff59a; box-shadow:0 0 0 2px #f5c400, 0 0 14px 4px #ffe14d; } 50% { background:#fffbe0; box-shadow:0 0 0 2px #f5c40055, 0 0 2px 0 #ffe14d00; } }
+.qp-newname { display:inline-block; padding:2px 10px; margin:2px 4px 2px 0; border-radius:999px; color:#5a3a00; font-weight:800; animation:qpBlink 1.1s ease-in-out infinite; }
+.qp-ans.isnew { animation:qpBlink 1.1s ease-in-out infinite; border-color:#f5c400; }
+.btn.qp-yellow, .icon-btn.qp-yellow { background:linear-gradient(#ffe866,#f5c400) !important; color:#5a3a00 !important; border-color:#d9a800 !important; box-shadow:0 4px 0 #b88a00, 0 0 14px #ffe14d !important; animation:qpBlink 1.1s ease-in-out infinite; }
+.adm-btn.qp-glow { box-shadow:0 0 0 3px #f5c400, 0 0 22px 6px #ffe14d !important; }
+`));
+}
 export async function popsAdmin(root) {
   root.replaceChildren(el('p', { class: 'loading-msg' }, el('span', { class: 'spin' }, '❄'), ' Cargando…'));
   const [cfg, users] = await Promise.all([store.getConfig().catch(() => S.config), store.listUsers().catch(() => [])]);
   const pops = (cfg?.pops || []).slice().sort((a, b) => b.at - a.at);
   const uName = Object.fromEntries(users.map(u => [u.uid, u.name || u.email || '—']));
   const answered = p => users.filter(u => u.popAns?.[p.id]).length;
+  qpCss();
   const card = p => {
-    const n = (p.to || []).length, a = answered(p), future = p.at > Date.now();
+    const n = (p.to || []).length, a = answered(p), future = p.at > Date.now(), nw = newOnes(p, users);
     return el('div', { class: 'qp-acard' + (p.active === false ? ' off' : '') },
       el('b', {}, (p.title ? p.title + ' · ' : '') + (p.q || p.msg || '(sin pregunta)')),
       el('small', {}, `${future ? '⏳ Saldrá' : '📨 Salió'}: ${when(p.at)} · 👥 ${n} ${n === 1 ? 'persona' : 'personas'}` + (p.active === false ? ' · 🚫 desactivada' : '')),
+      nw.length ? el('div', {}, el('small', {}, '✨ Nuevo de: '), ...nw.map(u => el('span', { class: 'qp-newname' }, u.name || u.email || '—'))) : null,
       el('div', { class: 'qp-abtns' },
-        el('button', { class: 'btn small-btn no-delay', onclick: () => answersView(root, p, users) }, `📬 Respuestas (${a}/${n})`),
+        el('button', { class: 'btn small-btn no-delay' + (nw.length ? ' qp-yellow' : ''), onclick: () => answersView(root, p, users) }, `📬 Respuestas (${a}/${n})` + (nw.length ? ` · ${nw.length} ${nw.length > 1 ? 'nuevas' : 'nueva'}` : '')),
         el('button', { class: 'btn btn-ghost small-btn no-delay', onclick: () => editor(root, p, users) }, '✏️ Editar'),
         el('button', { class: 'btn btn-ghost small-btn no-delay', onclick: () => showPop(p, { preview: true }) }, '👀'),
         el('button', { class: 'btn btn-ghost small-btn no-delay', title: 'Borrar', onclick: async () => {
@@ -187,8 +210,14 @@ function editor(root, p, users) {
 
 async function answersView(root, p, users) {
   users = await store.listUsers().catch(() => users); // siempre lo último
+  qpCss();
+  const was = seenAt(p), now = Date.now();
+  // (V30) a partir de ahora ya están vistas (los nombres parpadean mientras estás aquí)
+  try { localStorage.setItem(seenKey(p.id), String(now)); } catch {}
+  newAnswersCount().then(n => { if (!n) document.querySelectorAll('.icon-btn.qp-yellow').forEach(x => x.classList.remove('qp-yellow')); }).catch(() => {});
+  store.getConfig().then(cfg => { const list = (cfg?.pops || []).map(x => x.id === p.id ? { ...x, seenAt: now } : x); p.seenAt = now; return savePops(list); }).catch(() => {});
   const rows = (p.to || []).map(uid => ({ u: users.find(x => x.uid === uid) || { uid, name: '(persona borrada)' }, r: users.find(x => x.uid === uid)?.popAns?.[p.id] }));
-  rows.sort((a, b) => (b.r ? 1 : 0) - (a.r ? 1 : 0) || String(a.u.name || '').localeCompare(String(b.u.name || ''), 'es'));
+  rows.sort((a, b) => ((b.r?.at || 0) > seenAt(p) ? 1 : 0) - ((a.r?.at || 0) > seenAt(p) ? 1 : 0) || (b.r ? 1 : 0) - (a.r ? 1 : 0) || String(a.u.name || '').localeCompare(String(b.u.name || ''), 'es'));
   const hasOk = Number.isInteger(p.ok) && p.ok >= 0;
   const ansBox = el('div', { class: 'qp-anslist' });
   root.replaceChildren(
@@ -198,8 +227,8 @@ async function answersView(root, p, users) {
       p.q ? el('ol', { class: 'qp-optlist' }, ...p.opts.filter(Boolean).map(o => el('li', { class: hasOk && o === p.opts[p.ok] ? 'ok' : '' }, o + (hasOk && o === p.opts[p.ok] ? ' ✅' : '')))) : null,
       el('small', { class: 'muted' }, `Salió: ${when(p.at)} · contestadas ${rows.filter(x => x.r).length} de ${rows.length}`)),
     searchBox(ansBox, '.qp-ans'), ansBox);
-  ansBox.append(...rows.map(({ u, r }) => el('div', { class: 'qp-ans' + (r ? '' : ' none') },
-      el('b', {}, u.name || u.email || '—'),
+  ansBox.append(...rows.map(({ u, r }) => el('div', { class: 'qp-ans' + (r ? '' : ' none') + (r && r.at > was ? ' isnew' : '') },
+      el('b', {}, (r && r.at > was ? '✨ ' : '') + (u.name || u.email || '—')),
       r ? el('div', {},
         p.q ? el('p', {}, (r.ok === true ? '✅ ' : r.ok === false ? '❌ ' : '📝 ') + 'Ha contestado: ', el('b', {}, r.answer || '—')) : null,
         r.comment ? el('p', { class: 'qp-com' }, '💬 ', el('i', {}, r.comment)) : el('p', { class: 'muted' }, '💬 Sin comentarios'),

@@ -54,6 +54,15 @@ const ok = x => x && !x.__denied;
 // lo de antes del 1 de diciembre no cuenta a partir de ese día
 const fresh = d => ok(d) && !(Date.now() >= decStartMs() && (d.at || 0) < decStartMs()) ? d : null;
 const myName = () => (S.profile?.who || S.profile?.name || '—').trim();
+// (V29.8) en diciembre, cada juego solo suma el día de SU casilla (los días pasados se pueden jugar, pero ya no suman)
+const gameDay = id => PGAMES.find(g => g.id === id)?.day || 0;
+const inDec = () => madridDay().startsWith(`${S.config?.year || new Date().getFullYear()}-12-`);
+const dayOk = id => !inDec() || +madridDay().slice(8, 10) === gameDay(id);
+const pastMsg = () => toast('📅 ' + L('Este juego es de un día que ya ha pasado: puedes jugar, pero ya no suma puntos.', 'Aquest joc és d’un dia que ja ha passat: pots jugar, però ja no suma punts.', 'This game is from a day that has passed: you can play, but it no longer scores.'), 4500);
+// (V29.8) máximo de puntos al día por persona (lo pone la administradora; 10 si no ha puesto nada)
+export const dayCap = () => { const v = +(S.config?.ptsDayMax); return v > 0 ? v : 10; };
+const earnedToday = d => { const t = madridDay(); return (d?.hist || []).filter(h => h.g !== 'adm' && h.p > 0 && madridDay(h.at) === t).reduce((a, h) => a + h.p, 0); };
+const capMsg = () => toast('🛑 ' + L(`Hoy ya has sumado el máximo de ${dayCap()} puntos. ¡Puedes seguir jugando, y mañana más!`, `Avui ja has sumat el màxim de ${dayCap()} punts. Pots continuar jugant, i demà més!`, `You've reached today's maximum of ${dayCap()} points. Keep playing, more tomorrow!`), 4500);
 
 let MINE = null;
 async function loadMine() {
@@ -72,7 +81,10 @@ export async function loadAllPts() {
 export async function awardGame(id) {
   if (!S.user || !pgOn(id)) return 0;
   if (ptsClosed()) { toast('🏁 ' + L('El Marcador de Navidad ya está cerrado (24 de diciembre a las 23:59).', 'El Marcador de Nadal ja està tancat (24 de desembre a les 23:59).', 'The Christmas scoreboard is closed (24 December at 23:59).'), 4000); return 0; }
+  if (!dayOk(id)) { pastMsg(); return 0; }
   const d = await loadMine(); if (!d) return 0;
+  const room = dayCap() - earnedToday(d);
+  if (room <= 0) { capMsg(); return 0; }
   const g = { n: 0, d: '', dn: 0, ...(d.games?.[id] || {}) }, today = madridDay();
   let p;
   if (!g.n) p = FIRST;
@@ -81,6 +93,7 @@ export async function awardGame(id) {
     if (g.dn >= MAX_DAY) { toast('⭐ ' + L(`Hoy ya has sumado ${MAX_DAY} veces con este juego. ¡Mañana más!`, `Avui ja has sumat ${MAX_DAY} cops amb aquest joc. Demà més!`, `You've already scored ${MAX_DAY} times with this game today. More tomorrow!`), 4000); return 0; }
     g.dn++; p = AGAIN;
   }
+  p = Math.min(p, room); // (V29.8) sin pasar del máximo del día
   g.n++;
   const now = Date.now();
   const next = { uid: S.user.uid, name: myName(), fig: figure(), total: (d.total || 0) + p, games: { ...(d.games || {}), [id]: g },
@@ -98,15 +111,16 @@ export async function awardOnce(id) {
 }
 // (V26.3) cuántos puntos daría ahora acabar este juego (para explicarlo en pantalla): { on, p, left }
 export async function nextAward(id) {
-  if (!S.user || !pgOn(id) || ptsClosed()) return { on: false, p: 0, left: 0 };
+  if (!S.user || !pgOn(id) || ptsClosed() || !dayOk(id)) return { on: false, p: 0, left: 0 };
   const d = await loadMine(); const g = { n: 0, d: '', dn: 0, ...(d?.games?.[id] || {}) };
-  if (!g.n) return { on: true, p: FIRST, left: MAX_DAY };
+  const room = Math.max(0, dayCap() - earnedToday(d));
+  if (!g.n) return { on: true, p: Math.min(FIRST, room), left: MAX_DAY };
   const used = g.d === madridDay() ? g.dn : 0;
-  return { on: true, p: used >= MAX_DAY ? 0 : AGAIN, left: Math.max(0, MAX_DAY - used) };
+  return { on: true, p: used >= MAX_DAY ? 0 : Math.min(AGAIN, room), left: Math.max(0, MAX_DAY - used) };
 }
 // (V25.3) perder (la oca contra la máquina): −1, como mucho una vez al día por juego; nunca por debajo de 0
 export async function penaltyGame(id) {
-  if (!S.user || !pgOn(id) || ptsClosed()) return 0;
+  if (!S.user || !pgOn(id) || ptsClosed() || !dayOk(id)) return 0;
   const d = await loadMine(); if (!d) return 0;
   const g = { n: 0, d: '', dn: 0, ...(d.games?.[id] || {}) }, today = madridDay();
   if (g.pd === today || !(d.total > 0)) return 0;
@@ -120,11 +134,14 @@ export async function penaltyGame(id) {
 export async function awardPlace(id, p) {
   if (!S.user || !pgOn(id) || !(p > 0)) return 0;
   if (ptsClosed()) { toast('🏁 ' + L('El Marcador de Navidad ya está cerrado (24 de diciembre a las 23:59).', 'El Marcador de Nadal ja està tancat (24 de desembre a les 23:59).', 'The Christmas scoreboard is closed (24 December at 23:59).'), 4000); return 0; }
+  if (!dayOk(id)) { pastMsg(); return 0; }
   const d = await loadMine(); if (!d) return 0;
+  const room = dayCap() - earnedToday(d);
+  if (room <= 0) { capMsg(); return 0; }
   const g = { n: 0, d: '', dn: 0, ...(d.games?.[id] || {}) }, today = madridDay();
   if (g.d !== today) { g.d = today; g.dn = 0; }
   if (g.dn >= MAX_DAY) { toast('⭐ ' + L(`Hoy ya has sumado ${MAX_DAY} veces con este juego. ¡Mañana más!`, `Avui ja has sumat ${MAX_DAY} cops amb aquest joc. Demà més!`, `You've already scored ${MAX_DAY} times with this game today. More tomorrow!`), 4000); return 0; }
-  g.dn++; g.n++; p = Math.min(4, Math.round(p));
+  g.dn++; g.n++; p = Math.min(4, Math.round(p), room);
   const now = Date.now();
   const next = { uid: S.user.uid, name: myName(), fig: figure(), total: (d.total || 0) + p, games: { ...(d.games || {}), [id]: g },
     hist: [{ g: id, p, at: now }, ...(d.hist || [])].slice(0, HIST), at: now };
@@ -134,7 +151,7 @@ export async function awardPlace(id, p) {
 }
 // (V26) abandonar una partida en línea (o no acabarla): −1 cada vez; nunca por debajo de 0
 export async function penaltyAbandon(id) {
-  if (!S.user || !pgOn(id) || ptsClosed()) return 0;
+  if (!S.user || !pgOn(id) || ptsClosed() || !dayOk(id)) return 0;
   const d = await loadMine(); if (!d || !(d.total > 0)) return 0;
   const now = Date.now();
   const next = { uid: S.user.uid, name: myName(), fig: figure(), total: d.total - 1, games: { ...(d.games || {}) },
@@ -193,7 +210,7 @@ export async function openPoints() {
       el('h2', {}, L('Marcador de Navidad', 'Marcador de Nadal', 'Christmas scoreboard')),
       ptsClosed() ? el('p', { class: 'pt-closed' }, '🏁 ' + L('¡Cerrado! Clasificación final', 'Tancat! Classificació final', 'Closed! Final ranking')) : null,
       el('p', { class: 'pt-rule' }, L('Acaba juegos y suma: la 1.ª vez ', 'Acaba jocs i suma: la 1a vegada ', 'Finish games and score: 1st time '), el('b', {}, '+2'),
-        L(' · cada vez más ', ' · cada cop més ', ' · each time after '), el('b', {}, '+1'), L(` (hasta ${MAX_DAY} al día por juego) · hasta el 24 de diciembre a las 23:59`, ` (fins a ${MAX_DAY} al dia per joc) · fins al 24 de desembre a les 23:59`, ` (up to ${MAX_DAY} a day per game) · until 24 December at 23:59`))),
+        L(' · cada vez más ', ' · cada cop més ', ' · each time after '), el('b', {}, '+1'), L(` (hasta ${MAX_DAY} al día por juego) · solo el día de su casilla · máximo ${dayCap()} puntos al día · hasta el 24 de diciembre a las 23:59`, ` (fins a ${MAX_DAY} al dia per joc) · només el dia de la seva casella · màxim ${dayCap()} punts al dia · fins al 24 de desembre a les 23:59`, ` (up to ${MAX_DAY} a day per game) · only on its own day · max ${dayCap()} points a day · until 24 December at 23:59`))),
     el('div', { class: 'pt-me' }, el('img', { src: FIG[figure()] || FIG.galleta, alt: '' }),
       el('div', {}, el('b', { class: 'pt-name' }, myName()), el('small', {}, pos ? L(`Vas ${pos}.º`, `Vas ${pos}è`, `You are #${pos}`) : L('Aún sin puntos', 'Encara sense punts', 'No points yet'))),
       el('div', { class: 'pt-me-num' }, el('b', {}, String(me?.total || 0)), el('small', {}, L('puntos', 'punts', 'points')))),
@@ -213,9 +230,11 @@ export async function pointsAdmin(root) {
   const all = await loadAllPts();
   const off = { ...(S.config?.ptsOff || {}) };
   const checks = PGAMES.map(g => { const c = el('input', { type: 'checkbox' }); c.checked = !off[g.id]; return { g, c, node: el('label', { class: 'pt-adm-game' }, c, el('span', {}, `${g.name()}`, el('small', {}, ` · ${L('día', 'dia', 'day')} ${g.day}`))) }; });
+  const capIn = el('input', { type: 'number', min: 1, max: 50, value: dayCap(), class: 'pt-cap-in', style: 'width:80px;font-size:20px;padding:6px 8px;border:2px solid #e2b64f;border-radius:10px;text-align:center;margin-left:8px' });
   const save = el('button', { class: 'btn no-delay', onclick: async () => {
     const o = {}; checks.forEach(({ g, c }) => { if (!c.checked) o[g.id] = true; });
-    try { await store.saveConfig({ ptsOff: o }); S.config.ptsOff = o; toast('💾 Guardado'); } catch (e) { toast('⚠️ ' + (e.code || e.message), 6000); }
+    const cap = Math.max(1, Math.min(50, Math.round(+capIn.value || 10)));
+    try { await store.saveConfig({ ptsOff: o, ptsDayMax: cap }); S.config.ptsOff = o; S.config.ptsDayMax = cap; capIn.value = cap; toast('💾 Guardado'); } catch (e) { toast('⚠️ ' + (e.code || e.message), 6000); }
   } }, '💾 Guardar juegos');
   // (V29.6) ficha de cada persona: d'on surten els punts (historial) i botons per sumar o treure punts d'un en un
   const hist = async d => {
@@ -265,6 +284,8 @@ export async function pointsAdmin(root) {
     } }, '✕')); }))
     : el('p', { class: 'muted' }, 'Todavía nadie tiene puntos.');
   put(el('p', { class: 'muted' }, `Para TODOS (galletas, árboles y gnomos). Cada vez que alguien acaba uno de estos juegos: la primera vez +${FIRST}; las siguientes +${AGAIN}, como mucho ${MAX_DAY} veces al día por juego. Dulce Navidad cuenta al pasar los 5 niveles. Todos ven los 5 primeros y su puesto. El 1 de diciembre empieza de 0 y se cierra el 24 de diciembre a las 23:59. (No tiene nada que ver con el marcador 🍄 de los gnomos.)`),
+    el('div', { class: 'card pt-cap' }, el('label', {}, el('b', {}, '🛑 Máximo de puntos al día por persona '), capIn),
+      el('small', { class: 'muted' }, 'Cuando llegan al máximo pueden seguir jugando, pero ese día ya no suman. Y en diciembre cada juego solo suma el día de su casilla (los días pasados se pueden jugar, pero no suman). Se guarda con «Guardar juegos».')),
     el('h3', {}, '🎮 Juegos que dan puntos'), el('div', { class: 'pt-adm-games' }, ...checks.map(x => x.node)), save,
     el('h3', {}, '🏆 Clasificación completa'), ranking);
 }

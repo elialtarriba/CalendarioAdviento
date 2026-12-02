@@ -125,11 +125,14 @@ function showPanel() {
     el('span', { class: 'adm-btn-ico' }, ico), el('span', { class: 'adm-btn-txt' }, el('b', {}, title), el('small', {}, sub)));
   const usersBtn = B('👥', 'Usuarios', 'Nombres, PIN, galleta / árbol / gnomo y sus días', root => VIEWS.users(root).then(() => usersBtn.querySelector('.adm-badge')?.remove()));
   store.listUsers().then(us => { const n = us.filter(pinNew).length; if (n) usersBtn.append(el('span', { class: 'adm-badge' }, `🔄 ${n} PIN ${n > 1 ? 'nuevos' : 'nuevo'}`)); }).catch(() => {});
+  // (V30) si han contestado preguntas sorpresa y aún no lo has mirado, el botón brilla en amarillo
+  const qpBtn = B('❓', 'Preguntas sorpresa', 'Un popup con pregunta, explicación, foto y comentarios para quien tú elijas, el día y la hora que quieras', root => import('./qpop.js').then(m => m.popsAdmin(root)).then(() => { qpBtn.classList.remove('qp-glow'); qpBtn.querySelector('.adm-badge')?.remove(); }));
+  import('./qpop.js').then(m => m.newAnswersCount().then(n => { if (!n) return; m.qpCss?.(); qpBtn.classList.add('qp-glow'); const bd = el('span', { class: 'adm-badge' }, `📬 ${n} ${n > 1 ? 'respuestas nuevas' : 'respuesta nueva'}`); bd.style.cssText = 'background:#fff59a;color:#5a3a00;border-color:#f5c400'; qpBtn.append(bd); })).catch(() => {});
   const btns = [
     owner ? B('🟢', 'Quién está en la app', 'Solo para ti: quién ha entrado, quién está dentro ahora y sacar a quien la deje abierta', root => import('./presence.js').then(m => m.presenceAdmin(root))) : null,
     B('💌', 'Mensajes sorpresa', 'Un popup para quien tú quieras, el día que quieras', root => import('./surprise.js').then(m => m.surpriseAdmin(root))),
     B('🔑', 'Palabra secreta', 'Solo puede entrar quien la sabe (se pide una vez a cada uno)', root => VIEWS.family(root)),
-    B('❓', 'Preguntas sorpresa', 'Un popup con pregunta, explicación, foto y comentarios para quien tú elijas, el día y la hora que quieras', root => import('./qpop.js').then(m => m.popsAdmin(root))),
+    qpBtn,
     B('📨', 'Respuestas', 'Lo que han contestado y lo que tienes que corregir', root => VIEWS.answers(root)),
     usersBtn,
     B('📅', 'Contenido de los días', 'Lo que sale en cada casilla y las actividades 1 y 2', root => VIEWS.days(root)),
